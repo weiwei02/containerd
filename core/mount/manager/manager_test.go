@@ -22,6 +22,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -332,6 +333,63 @@ func checkGCActive(t *testing.T, i int, cc metadata.CollectionContext, active []
 	for k := range brefs {
 		require.Equal(t, brefs[k], activeBrefs[k], "run %d: brefs for %q does not match", i, k)
 	}
+}
+
+func TestCustomMountPoint(t *testing.T) {
+	testutil.RequiresRoot(t)
+	td := t.TempDir()
+	metadb := filepath.Join(td, "mounts.db")
+	targetdir := filepath.Join(td, "m")
+	db, err := bolt.Open(metadb, 0600, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := namespaces.WithNamespace(context.Background(), "test")
+
+	customMountPoint := filepath.Join(td, "custom_mount")
+	if err := os.MkdirAll(customMountPoint, 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	sourcedir := filepath.Join(td, "source")
+	if err := os.Mkdir(sourcedir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	mounts := []mount.Mount{
+		{
+			Type:    "bind",
+			Source:  sourcedir,
+			Options: []string{"rbind", "ro"},
+		},
+	}
+
+	t.Run("WithCustomMountPoint", func(t *testing.T) {
+		m, err := NewManager(db, targetdir, WithMountHandler("bind", &noopHandler{mounts: &atomic.Int32{}}))
+		require.NoError(t, err)
+		t.Cleanup(func() { m.(io.Closer).Close() })
+
+		ainfo, err := m.Activate(ctx, "custom_test", mounts, mount.WithMountPoint(customMountPoint))
+		require.NoError(t, err)
+		defer assert.NoError(t, m.Deactivate(ctx, "custom_test"))
+
+		assert.Equal(t, len(ainfo.Active), 1)
+		assert.Equal(t, ainfo.Active[0].MountPoint, customMountPoint)
+	})
+
+	t.Run("WithoutCustomMountPoint", func(t *testing.T) {
+		m, err := NewManager(db, targetdir, WithMountHandler("bind", &noopHandler{mounts: &atomic.Int32{}}))
+		require.NoError(t, err)
+		t.Cleanup(func() { m.(io.Closer).Close() })
+
+		ainfo, err := m.Activate(ctx, "default_test", mounts)
+		require.NoError(t, err)
+		defer assert.NoError(t, m.Deactivate(ctx, "default_test"))
+
+		assert.Equal(t, len(ainfo.Active), 1)
+		// Should use auto-generated mount point
+		assert.True(t, strings.HasPrefix(ainfo.Active[0].MountPoint, targetdir))
+	})
 }
 
 // TODO: Test Info

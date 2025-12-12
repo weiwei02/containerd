@@ -392,24 +392,32 @@ func (mm *mountManager) Activate(ctx context.Context, name string, mounts []moun
 		}
 
 		mname := fmt.Sprintf(formatMP, ci)
+		var mountPoint string
+		if config.MountPoint != "" {
+			// Use custom mount point directly
+			mountPoint = config.MountPoint
+		} else {
+			// Original logic for auto-generated mount points
+			if err := mm.targets.Mkdir(filepath.Join(targetName, mname), 0700); err != nil {
+				return mount.ActivationInfo{}, err
+			}
+			mountPoint = filepath.Join(mm.targets.Name(), targetName, mname)
+		}
+
 		var active mount.ActiveMount
 		if h := handlers[i]; h != nil {
-			active, err = h.Mount(ctx, m, filepath.Join(mm.targets.Name(), targetName, mname), mounted)
+			active, err = h.Mount(ctx, m, mountPoint, mounted)
 			if err != nil {
 				return mount.ActivationInfo{}, fmt.Errorf("mount handler failed %v: %w", m, err)
 			}
 		} else {
-			if err := mm.targets.Mkdir(filepath.Join(targetName, mname), 0700); err != nil {
-				return mount.ActivationInfo{}, err
-			}
-			mp := filepath.Join(mm.targets.Name(), targetName, mname)
-			if err := m.Mount(mp); err != nil {
+			if err := m.Mount(mountPoint); err != nil {
 				return mount.ActivationInfo{}, fmt.Errorf("mount failed %v: %w", m, err)
 			}
 			t := time.Now()
 			active = mount.ActiveMount{
 				Mount:      m,
-				MountPoint: mp,
+				MountPoint: mountPoint,
 				MountedAt:  &t,
 			}
 		}

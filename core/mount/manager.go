@@ -75,6 +75,10 @@ type ActivateOptions struct {
 	// there is a configured handler for the type.
 	// Use "/*" suffix to match prepare mount types, such as "format/*".
 	AllowMountTypes []string
+
+	// MountPoint specifies a custom mount point for the activation.
+	// If empty, a default mount point will be generated automatically.
+	MountPoint string
 }
 
 // ActivateOpt is a function option for Activate
@@ -103,6 +107,15 @@ func WithLabels(labels map[string]string) ActivateOpt {
 func WithAllowMountType(mountType string) ActivateOpt {
 	return func(o *ActivateOptions) {
 		o.AllowMountTypes = append(o.AllowMountTypes, mountType)
+	}
+}
+
+// WithMountPoint specifies a custom mount point for the activation.
+// If not specified, a default mount point will be generated automatically.
+// The mount point must be within one of the allowed root directories.
+func WithMountPoint(mountPoint string) ActivateOpt {
+	return func(o *ActivateOptions) {
+		o.MountPoint = mountPoint
 	}
 }
 
